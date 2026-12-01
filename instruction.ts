@@ -1,6 +1,6 @@
 // =========================================================
 // instruction.ts — Start Screen, 2-Page Controls Guide & Always-On Mission Bar
-// Requires: movement.ts, hud.ts, map.ts, sonar.ts
+// Requires: movement.ts, hud.ts, map.ts, sonar.ts, analytics.ts
 // =========================================================
 
 namespace BathysphereIntro {
@@ -30,7 +30,6 @@ namespace BathysphereIntro {
             if (!missionComplete && BathysphereSonar.beaconScanned && BathysphereMovement.subDepth <= 3) {
                 missionComplete = true
                 info.changeScoreBy(1000)
-                music.baDing.play()
                 game.over(true, effects.confetti)
             }
         }
@@ -47,12 +46,29 @@ namespace BathysphereIntro {
         BathysphereHUD.reset()
         BathysphereMap.reset()
         BathysphereSonar.reset()
-        music.powerUp.play()
     }
 
-    // [A] Button: Launch Dive / Resume (Sonar Ping handled in sonar.ts during PLAY)
+    // Spacebar ([A]): Open Guide from Title or Flip Guide Pages (Sonar ping handled in sonar.ts)
     controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
+        if (BathysphereAnalytics.uiState != "NONE") return
+
         if (screenState == "TITLE") {
+            screenState = "HELP_1"
+        } else if (screenState == "HELP_1") {
+            screenState = "HELP_2"
+        } else if (screenState == "HELP_2") {
+            screenState = wasInGame ? "PLAY" : "TITLE"
+            if (screenState == "PLAY") {
+                BathysphereMovement.subSprite.setFlag(SpriteFlag.Invisible, false)
+            }
+        }
+    })
+
+    // [B] Button (Enter / X): Confirm Consent -> Start/Resume Dive -> Pause/Open Guide
+    controller.B.onEvent(ControllerButtonEvent.Pressed, function () {
+        if (BathysphereAnalytics.uiState != "NONE") {
+            BathysphereAnalytics.confirmConsent()
+        } else if (screenState == "TITLE") {
             startNewDive()
         } else if (screenState == "HELP_1" || screenState == "HELP_2") {
             if (wasInGame) {
@@ -61,38 +77,8 @@ namespace BathysphereIntro {
             } else {
                 startNewDive()
             }
-        }
-    })
-
-    // [B] Button: Open Guide / Flip to Page 2 / Exit Guide
-    controller.B.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (screenState == "TITLE" || screenState == "PLAY") {
+        } else if (screenState == "PLAY") {
             screenState = "HELP_1"
-            music.playTone(660, 60)
-        } else if (screenState == "HELP_1") {
-            screenState = "HELP_2"
-            music.playTone(740, 60)
-        } else if (screenState == "HELP_2") {
-            screenState = wasInGame ? "PLAY" : "TITLE"
-            if (screenState == "PLAY") {
-                BathysphereMovement.subSprite.setFlag(SpriteFlag.Invisible, false)
-            }
-            music.playTone(520, 60)
-        }
-    })
-
-    // Left / Right D-Pad: Flip cleanly between Guide Page 1 and Page 2
-    controller.right.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (screenState == "HELP_1") {
-            screenState = "HELP_2"
-            music.playTone(740, 50)
-        }
-    })
-
-    controller.left.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (screenState == "HELP_2") {
-            screenState = "HELP_1"
-            music.playTone(660, 50)
         }
     })
 
@@ -182,11 +168,11 @@ namespace BathysphereIntro {
             target.fillRect(65, 63, 3, 6, 4)
 
             if (Math.idiv(game.runtime(), 350) % 2 == 0) {
-                target.print("PRESS [A] TO DIVE", 29, 88, 1)
+                target.print("PRESS [B] TO DIVE", 29, 88, 1)
             }
-            target.fillRect(22, 101, 116, 12, 12)
-            target.drawRect(22, 101, 116, 12, 6)
-            target.print("[B] CONTROLS & GUIDE", 20, 104, 7, image.font5)
+            target.fillRect(16, 101, 128, 12, 12)
+            target.drawRect(16, 101, 128, 12, 6)
+            target.print("SPACE: CONTROLS & GUIDE", 11, 104, 7, image.font5)
             return
         }
 
@@ -197,22 +183,19 @@ namespace BathysphereIntro {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(2, 2, 156, 116, 8)
 
-            // Header bar with clear page number (1/2)
             target.fillRect(2, 2, 156, 14, 8)
             target.print("PILOT CONTROLS", 10, 6, 5, image.font5)
             target.print("1/2", 136, 6, 1, image.font5)
 
-            // Generously spaced control rows (14px apart, zero clipping)
             drawControlRow(target, 22, "LEFT/RIGHT", 1, "THRUSTERS", 6)
             drawControlRow(target, 36, "DOWN", 9, "FLOOD H2O (DIVE)", 1)
             drawControlRow(target, 50, "UP", 7, "VENT H2O (RISE)", 1)
-            drawControlRow(target, 64, "[A]", 5, "SONAR PULSE", 5)
-            drawControlRow(target, 78, "[B]", 13, "NEXT PAGE", 1)
+            drawControlRow(target, 64, "SPACEBAR", 5, "SONAR PULSE", 5)
+            drawControlRow(target, 78, "[B]", 13, "PAUSE / GUIDE", 1)
 
-            // Footer navigation bar
             target.drawLine(6, 95, 154, 95, 8)
-            target.print("[>] OR [B] : PAGE 2", 24, 100, 6, image.font5)
-            let startTxt = wasInGame ? "[A] RESUME DIVE" : "[A] START DIVE"
+            target.print("[>] OR SPACE : PAGE 2", 18, 100, 6, image.font5)
+            let startTxt = wasInGame ? "[B] RESUME DIVE" : "[B] START DIVE"
             target.print(startTxt, 34, 109, 7, image.font5)
             return
         }
@@ -224,12 +207,10 @@ namespace BathysphereIntro {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(2, 2, 156, 116, 8)
 
-            // Header bar with clear page number (2/2)
             target.fillRect(2, 2, 156, 14, 8)
             target.print("SUBMARINE GUIDE", 10, 6, 4, image.font5)
             target.print("2/2", 136, 6, 1, image.font5)
 
-            // Clean, short bullet points (max 23 chars per line)
             target.print("* 50% H2O = HOVER TRIM", 8, 22, 6, image.font5)
             target.print("  SUB HOLDS ITS DEPTH.", 8, 30, 1, image.font5)
 
@@ -239,12 +220,11 @@ namespace BathysphereIntro {
             target.print("* GREEN PODS = +100% O2", 8, 64, 7, image.font5)
             target.print("  SURFACE (0m) REFILLS.", 8, 72, 1, image.font5)
 
-            target.print("* PING [A] NEAR RELICS", 8, 85, 5, image.font5)
+            target.print("* SPACEBAR = SONAR PING", 8, 85, 5, image.font5)
 
-            // Footer navigation bar
             target.drawLine(6, 95, 154, 95, 8)
-            target.print("[<] PAGE 1   [B] EXIT", 16, 100, 6, image.font5)
-            let startTxt = wasInGame ? "[A] RESUME DIVE" : "[A] START DIVE"
+            target.print("[<] PAGE 1  SPACE:EXIT", 14, 100, 6, image.font5)
+            let startTxt = wasInGame ? "[B] RESUME DIVE" : "[B] START DIVE"
             target.print(startTxt, 34, 109, 7, image.font5)
         }
     })

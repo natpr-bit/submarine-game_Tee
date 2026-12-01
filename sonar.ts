@@ -1,289 +1,244 @@
 // =========================================================
-// sonar.ts — Debugged World-Space Sonar, Random Targets & Seafloor Beacon
-// Requires: movement.ts
+// sonar.ts — Active Acoustic Sonar Pulse & Abyssal Targets
+// Requires: movement.ts, map.ts
 // =========================================================
 
 namespace BathysphereSonar {
     export interface AbyssalObject {
+        worldX: number
+        depth: number
         name: string
-        worldX: number      // World horizontal coordinate (-440 to +440)
-        worldDepth: number  // World depth in meters (120 to MAX_DEPTH)
-        revealed: boolean   // True once hit by a sonar ping or close approach
-        scanned: boolean    // True once scanned by the submarine
-        isBeacon: boolean
+        points: number
         color: number
+        revealed: boolean
+        scanned: boolean
+        revealTimer: number
+        isBeacon: boolean
     }
-
-    // --- Sonar State & Tactical Settings ---
-    export let active = false
-    export let radius = 0
-    export let originX = 80
-    export let originY = 56
-    export let cooldown = 0
-    export let scannedCount = 0
-    export let beaconScanned = false
-    export let lastEventBanner = ""
-    export let bannerTimer = 0
-    let compassTimer = 0    // Shows directional hint toward beacon after pinging
-
-    const MAX_RADIUS = 76
-    const PING_COOLDOWN = 30
-    const EXPAND_SPEED = 3.2
-    const PIXELS_PER_METER = 0.35   // Matches map.ts vertical depth scale
-    const WATER_LINE_ROW = 24       // Keeps all sonar graphics below the 22px HUD
-
-    const OBJECT_TEMPLATES = [
-        { name: "Sunken Buoy", color: 4 },
-        { name: "Giant Squid", color: 2 },
-        { name: "Hydrothermal Vent", color: 5 },
-        { name: "Whale Fall", color: 13 },
-        { name: "Manganese Nodules", color: 11 },
-        { name: "Abyssal Drone", color: 7 },
-        { name: "Ancient Amphora", color: 4 },
-        { name: "Anglerfish Nest", color: 10 },
-        { name: "Cold Seep Brine", color: 6 },
-        { name: "Sunken Bathyscaphe", color: 9 }
-    ]
 
     export let targets: AbyssalObject[] = []
+    export let active = false
+    let pulseOriginX = 0
+    let pulseOriginDepth = 0
+    let radiusMeters = 0
+    const MAX_SONAR_RANGE = 420
+    const PULSE_SPEED = 11
+    let cooldown = 0
+    const COOLDOWN_FRAMES = 32
 
-    // --- Camera-Synced World-to-Screen Projection ---
-    function worldToScreenX(wx: number): number {
-        let cameraX = BathysphereMovement.subX - (BathysphereMovement.subSprite.x - 80)
-        return Math.round(80 + (wx - cameraX))
-    }
+    let bannerText = ""
+    let bannerColor = 7
+    let bannerTimer = 0
+    let compassDir = ""
+    let compassTimer = 0
+    export let scannedCount = 0
+    export let beaconScanned = false
 
-    function worldToScreenY(wDepth: number): number {
-        let subDepth = BathysphereMovement.subDepth
-        let subScreenY = BathysphereMovement.subSprite.y
-        return Math.round(subScreenY + (wDepth - subDepth) * PIXELS_PER_METER)
-    }
+    let prevSpacePressed = false
 
-    // --- Spawn Random Map Objects + Seafloor Research Beacon ---
-    export function spawnRandomTargets() {
+    export function reset() {
         targets = []
+        active = false
+        radiusMeters = 0
+        cooldown = 0
+        bannerTimer = 0
+        compassTimer = 0
+        scannedCount = 0
+        beaconScanned = false
 
-        // Keep spawn bounds safely inside BathysphereMovement.WORLD_HALF_WIDTH (480)
-        let maxHalfW = Math.max(60, BathysphereMovement.WORLD_HALF_WIDTH - 40)
-        let maxDepth = BathysphereMovement.MAX_DEPTH
+        const catalog = [
+            { name: "ANCIENT AMPHORA", pts: 150, col: 4 },
+            { name: "THERMAL VENT", pts: 200, col: 2 },
+            { name: "SUNKEN DRONE", pts: 250, col: 9 },
+            { name: "GIANT ISOPOD", pts: 300, col: 10 },
+            { name: "METEORITE CORE", pts: 400, col: 5 },
+            { name: "ABYSSAL RELIC", pts: 500, col: 7 }
+        ]
 
-        // 1. Spawn 10 exploration targets across the entire ocean column
-        for (let i = 0; i < OBJECT_TEMPLATES.length; i++) {
-            let tpl = OBJECT_TEMPLATES[i]
-            let wx = 0
-            let wDepth = 0
-
-            for (let attempt = 0; attempt < 25; attempt++) {
-                wx = randint(-maxHalfW, maxHalfW)
-                wDepth = randint(120, maxDepth - 220)
-                let validSpot = true
-
-                for (let existing of targets) {
-                    if (Math.abs(existing.worldX - wx) < 60 && Math.abs(existing.worldDepth - wDepth) < 200) {
-                        validSpot = false
-                        break
-                    }
-                }
-                if (validSpot) break
-            }
-
+        for (let i = 0; i < 10; i++) {
+            let item = catalog[randint(0, catalog.length - 1)]
+            let minD = 250 + i * 310
+            let maxD = Math.min(3450, minD + 260)
             targets.push({
-                name: tpl.name,
-                worldX: wx,
-                worldDepth: wDepth,
+                worldX: randint(-420, 420),
+                depth: randint(minD, maxD),
+                name: item.name,
+                points: item.pts,
+                color: item.col,
                 revealed: false,
                 scanned: false,
-                isBeacon: false,
-                color: tpl.color
+                revealTimer: 0,
+                isBeacon: false
             })
         }
 
-        // 2. Spawn RESEARCH BEACON resting directly on the seafloor (MAX_DEPTH)
+        // Final Mission Objective on the 3,600m Seafloor
         targets.push({
+            worldX: randint(-240, 240),
+            depth: 3585,
             name: "RESEARCH BEACON",
-            worldX: randint(-maxHalfW + 40, maxHalfW - 40),
-            worldDepth: maxDepth,
+            points: 1000,
+            color: 7,
             revealed: false,
             scanned: false,
-            isBeacon: true,
-            color: 5
+            revealTimer: 0,
+            isBeacon: true
         })
     }
 
-    export function reset() {
-        active = false
-        radius = 0
-        cooldown = 0
-        scannedCount = 0
-        beaconScanned = false
-        lastEventBanner = ""
-        bannerTimer = 0
-        compassTimer = 0
-        spawnRandomTargets()
-    }
+    reset()
 
-    // Initialize targets immediately when loaded
-    spawnRandomTargets()
-
-    // --- Fire Active Sonar Pulse ([A] Button / Space / Z) ---
-    export function ping(): boolean {
-        if (cooldown > 0) return false
+    // Trigger Active Sonar Ping
+    export function ping() {
+        if (cooldown > 0) return
         active = true
-        radius = 6
-        originX = Math.round(BathysphereMovement.subSprite.x)
-        originY = Math.round(BathysphereMovement.subSprite.y)
-        cooldown = PING_COOLDOWN
-        compassTimer = 150 // Show beacon bearing indicator for ~5 seconds
+        pulseOriginX = BathysphereMovement.subX
+        pulseOriginDepth = BathysphereMovement.subDepth
+        radiusMeters = 8
+        cooldown = COOLDOWN_FRAMES
 
-        music.playTone(880, 50)
-        music.playTone(1320, 80)
-        return true
+        // Directional compass hint toward nearest unscanned target
+        let nearest: AbyssalObject = null
+        let bestDist = 999999
+        for (let obj of targets) {
+            if (obj.scanned) continue
+            let dx = obj.worldX - pulseOriginX
+            let dy = obj.depth - pulseOriginDepth
+            let d = Math.sqrt(dx * dx + dy * dy)
+            if (d < bestDist) {
+                bestDist = d
+                nearest = obj
+            }
+        }
+
+        if (nearest != null) {
+            let dx = nearest.worldX - pulseOriginX
+            let dy = nearest.depth - pulseOriginDepth
+            let dirX = Math.abs(dx) > 35 ? (dx > 0 ? "E" : "W") : ""
+            let dirY = Math.abs(dy) > 35 ? (dy > 0 ? "DOWN" : "UP") : ""
+            let arrow = (dirY + " " + dirX).trim()
+            if (arrow == "") arrow = "CLOSE!"
+            compassDir = "PING:" + arrow + " " + Math.round(bestDist) + "m"
+            compassTimer = 75
+        }
     }
 
-    controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
-        ping()
-    })
-
-    // --- Frame Update: Ring Expansion & Proximity Scanning ---
     export function update() {
+        // Direct Spacebar (controller.A) detection during active dive
+        let spaceNow = controller.A.isPressed()
+        if (spaceNow && !prevSpacePressed && BathysphereIntro.screenState == "PLAY") {
+            ping()
+        }
+        prevSpacePressed = spaceNow
+
         if (cooldown > 0) cooldown--
         if (bannerTimer > 0) bannerTimer--
         if (compassTimer > 0) compassTimer--
 
-        let subScreenX = Math.round(BathysphereMovement.subSprite.x)
-        let subScreenY = Math.round(BathysphereMovement.subSprite.y)
-
-        // 1. Expand sonar ring & reveal any targets touched by the wave
         if (active) {
-            radius += EXPAND_SPEED
+            radiusMeters += PULSE_SPEED
             for (let obj of targets) {
-                if (obj.revealed) continue
-                let sx = worldToScreenX(obj.worldX)
-                let sy = worldToScreenY(obj.worldDepth)
-
-                if (sx < -16 || sx > 176 || sy < WATER_LINE_ROW || sy > 122) continue
-
-                let dx = sx - originX
-                let dy = sy - originY
+                if (obj.scanned) continue
+                let dx = obj.worldX - pulseOriginX
+                let dy = obj.depth - pulseOriginDepth
                 let dist = Math.sqrt(dx * dx + dy * dy)
-
-                if (dist <= MAX_RADIUS && Math.abs(dist - radius) < 12) {
-                    obj.revealed = true
-                    music.playTone(660, 45)
+                if (Math.abs(dist - radiusMeters) <= PULSE_SPEED + 14) {
+                    if (!obj.revealed) {
+                        obj.revealed = true
+                    }
+                    obj.revealTimer = 180
                 }
             }
-            if (radius >= MAX_RADIUS) {
+            if (radiusMeters >= MAX_SONAR_RANGE) {
                 active = false
             }
         }
 
-        // 2. Proximity Scan Check (Works even if player swims directly onto an unpinged object)
+        let subX = BathysphereMovement.subX
+        let subDepth = BathysphereMovement.subDepth
+
         for (let obj of targets) {
+            if (obj.revealTimer > 0) {
+                obj.revealTimer--
+            }
             if (obj.scanned) continue
-            let sx = worldToScreenX(obj.worldX)
-            let sy = worldToScreenY(obj.worldDepth)
-            let dx = Math.abs(sx - subScreenX)
-            let dy = Math.abs(sy - subScreenY)
 
-            if (dx < 20 && dy < 18) {
+            let dx = Math.abs(subX - obj.worldX)
+            let dy = Math.abs(subDepth - obj.depth)
+
+            if (dx < 26 && dy < 24 && !obj.revealed) {
                 obj.revealed = true
-                obj.scanned = true
-                music.playTone(1046, 110)
+                obj.revealTimer = 90
+            }
 
+            if (dx < 16 && dy < 16) {
+                obj.scanned = true
+                obj.revealed = true
+                info.changeScoreBy(obj.points)
                 if (obj.isBeacon) {
                     beaconScanned = true
-                    info.changeScoreBy(500)
-                    lastEventBanner = "BEACON SCANNED! +500"
+                    bannerText = "BEACON SCANNED! SURFACE!"
+                    bannerColor = 7
                 } else {
                     scannedCount++
-                    info.changeScoreBy(150)
-                    lastEventBanner = "FOUND: " + obj.name.toUpperCase()
+                    bannerText = obj.name + " +" + obj.points
+                    bannerColor = obj.color
                 }
-                bannerTimer = 110
+                bannerTimer = 105
             }
         }
     }
 
-    // --- Render Sonar Rings, World Targets, Seafloor Beacon & Compass ---
-    export function draw(img: Image) {
-        // 1. Expanding Sonar Wave Rings
-        if (active) {
-            let r = Math.round(radius)
-            img.drawCircle(originX, originY, r, 7)          // Bright Green outer pulse
-            if (r > 8) {
-                img.drawCircle(originX, originY, r - 6, 6)  // Cyan inner echo
-            }
-        }
-
-        let beaconObj: AbyssalObject = null
-
-        // 2. Render World Targets & Seafloor Research Beacon
-        for (let obj of targets) {
-            if (obj.isBeacon) beaconObj = obj
-
-            let sx = worldToScreenX(obj.worldX)
-            let sy = worldToScreenY(obj.worldDepth)
-
-            // Keep strictly inside the playable ocean viewport (below the 22px HUD)
-            if (sx < -14 || sx > 174 || sy < WATER_LINE_ROW || sy > 116) continue
-
-            if (obj.revealed) {
-                let c = obj.scanned ? 7 : obj.color
-                if (obj.isBeacon) {
-                    // Seafloor Research Beacon anchored at MAX_DEPTH
-                    img.fillRect(sx - 6, sy - 5, 13, 9, c)
-                    img.drawRect(sx - 8, sy - 7, 17, 13, 1)
-                    // Blinking red strobe on top of beacon mast
-                    if (Math.idiv(game.runtime(), 220) % 2 == 0) {
-                        img.fillCircle(sx, sy - 9, 2, 2)
-                    }
-                    img.print("BEACON", sx - 17, Math.max(WATER_LINE_ROW, sy - 17), 1, image.font5)
-                } else {
-                    img.fillCircle(sx, sy, 4, c)
-                    img.drawCircle(sx, sy, 6, obj.scanned ? 7 : 1)
-                    if (!obj.scanned) {
-                        img.print("?", sx - 2, Math.max(WATER_LINE_ROW, sy - 12), 5, image.font5)
-                    }
-                }
-            } else {
-                // Faint unrevealed sonar echo blip (pulsing yellow dot for the seafloor beacon)
-                if (obj.isBeacon) {
-                    let pulseCol = Math.idiv(game.runtime(), 300) % 2 == 0 ? 5 : 4
-                    img.fillRect(sx - 1, sy - 1, 3, 3, pulseCol)
-                } else {
-                    img.setPixel(sx, sy, 11)
-                }
-            }
-        }
-
-        // 3. Directional Beacon Bearing Indicator (shown after pinging until beacon is scanned)
-        if (compassTimer > 0 && beaconObj != null && !beaconScanned) {
-            let dx = beaconObj.worldX - BathysphereMovement.subX
-            let dDepth = beaconObj.worldDepth - BathysphereMovement.subDepth
-            let dirHint = "BCN "
-            if (dx < -35) dirHint += "<"
-            else if (dx > 35) dirHint += ">"
-            if (dDepth > 60) dirHint += "v"
-
-            img.print(dirHint, 122, 111, 5, image.font5)
-        }
-
-        // 4. Discovery Event Banner
-        if (bannerTimer > 0 && lastEventBanner.length > 0) {
-            let bannerW = lastEventBanner.length * 5 + 6
-            let bx = Math.max(4, Math.round((160 - bannerW) / 2))
-            img.fillRect(bx, 98, bannerW, 9, 15)
-            img.drawRect(bx, 98, bannerW, 9, 7)
-            img.print(lastEventBanner, bx + 3, 100, 1, image.font5)
-        }
-    }
-
-    // --- Self-Running Hooks ---
     game.onUpdate(function () {
         update()
     })
 
-    scene.createRenderable(5, function (target: Image, camera: scene.Camera) {
-        draw(target)
+    // Render Expanding Sonar Rings, Blips & HUD Readouts
+    scene.createRenderable(8, function (target: Image, camera: scene.Camera) {
+        if (BathysphereIntro.screenState != "PLAY") return
+
+        if (active) {
+            let cx = BathysphereMap.worldToScreenX(pulseOriginX)
+            let cy = BathysphereMap.worldToScreenY(pulseOriginDepth)
+            let rPx = Math.max(2, Math.round(radiusMeters * 0.35))
+            let ringCol = radiusMeters < 220 ? 7 : (radiusMeters < 340 ? 6 : 8)
+
+            target.drawCircle(cx, cy, rPx, ringCol)
+            if (rPx > 14) {
+                target.drawCircle(cx, cy, rPx - 6, 8)
+            }
+        }
+
+        for (let obj of targets) {
+            if (!obj.revealed && !obj.scanned) continue
+            let sx = BathysphereMap.worldToScreenX(obj.worldX)
+            let sy = BathysphereMap.worldToScreenY(obj.depth)
+
+            if (sx < -12 || sx > 172 || sy < 24 || sy > 110) continue
+
+            if (obj.scanned) {
+                target.drawCircle(sx, sy, 3, 7)
+                target.setPixel(sx, sy, 1)
+            } else if (obj.revealTimer > 0) {
+                let blink = Math.idiv(game.runtime(), 120) % 2 == 0
+                let col = blink ? obj.color : 1
+                target.drawRect(sx - 4, sy - 4, 9, 9, col)
+                target.drawLine(sx - 6, sy, sx + 6, sy, col)
+                target.drawLine(sx, sy - 6, sx, sy + 6, col)
+                if (obj.isBeacon) {
+                    target.print("BEACON", sx - 16, sy - 11, 7)
+                }
+            }
+        }
+
+        if (compassTimer > 0) {
+            target.print(compassDir, 62, 102, 7, image.font5)
+        }
+
+        if (bannerTimer > 0) {
+            target.fillRect(10, 25, 140, 11, 15)
+            target.drawRect(10, 25, 140, 11, bannerColor)
+            target.print(bannerText, 14, 28, bannerColor, image.font5)
+        }
     })
 }

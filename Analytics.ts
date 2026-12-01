@@ -89,7 +89,7 @@ namespace BathysphereAnalytics {
         console.log(summary)
     }
 
-    // --- Main Frame Loop: Handles Consent Input Directly + Telemetry ---
+    // --- Main Frame Loop: Handles Consent Input, Guide Arrow Flip & Telemetry ---
     game.onUpdate(function () {
         let leftNow = controller.left.isPressed()
         let rightNow = controller.right.isPressed()
@@ -116,7 +116,6 @@ namespace BathysphereAnalytics {
                 cursorAllow = false
                 music.playTone(523, 40)
             }
-            // Allow [B] (or [A]) to confirm so the player is never stuck
             if ((bNow && !prevB) || (aNow && !prevA)) {
                 confirmConsent()
             }
@@ -143,6 +142,13 @@ namespace BathysphereAnalytics {
             prevA = aNow
             prevB = bNow
             return
+        }
+
+        // Left / Right Arrow Support on Guide Pages
+        if (BathysphereIntro.screenState == "HELP_1" && rightNow && !prevRight) {
+            BathysphereIntro.screenState = "HELP_2"
+        } else if (BathysphereIntro.screenState == "HELP_2" && leftNow && !prevLeft) {
+            BathysphereIntro.screenState = "HELP_1"
         }
 
         // 3. DETECT TRANSITION INTO ACTIVE GAMEPLAY ("PLAY")
@@ -180,8 +186,8 @@ namespace BathysphereAnalytics {
                 wasInLowO2 = false
             }
 
-            // Track [B] Sonar Pings
-            if (bNow && !prevB) {
+            // Track Spacebar (controller.A) Sonar Pings
+            if (aNow && !prevA) {
                 sonarPingsUsed++
                 lastPingTimeMs = now
             }

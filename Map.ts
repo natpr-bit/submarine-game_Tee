@@ -7,13 +7,12 @@ namespace BathysphereMap {
     const PIXELS_PER_METER = 0.35
 
     interface MapObject {
-        x: number           // World X (-460 to +460)
-        depth: number       // World Depth in meters (0 to 3600)
-        kind: string        // "treasure" | "o2pod" | "wreck" | "vent" | "jelly"
+        x: number
+        depth: number
+        kind: string
         collected: boolean
     }
 
-    // --- Expanded Landmarks & Collectibles across 960px x 3,600m ---
     let worldObjects: MapObject[] = [
         // Sunlight Zone (0 - 300m)
         { x: -340, depth: 65, kind: "treasure", collected: false },
@@ -97,7 +96,7 @@ namespace BathysphereMap {
         for (let m = firstMarker; m <= depth + 220; m += 100) {
             if (m <= 0 || m > BathysphereMovement.MAX_DEPTH) continue
             let sy = worldToScreenY(m)
-            if (sy > 23 && sy < 118) {
+            if (sy > 23 && sy < 110) {
                 target.drawLine(152, sy, 159, sy, zone.accentCol)
                 if (m % 200 == 0) {
                     target.print(m + "m", 124, sy - 3, zone.accentCol)
@@ -107,7 +106,7 @@ namespace BathysphereMap {
 
         for (let i = 0; i < 22; i++) {
             let px = ((i * 73 - Math.round(BathysphereMovement.subX * 0.85)) % 160 + 160) % 160
-            let py = 24 + (((i * 41 - Math.round(depth * PIXELS_PER_METER)) % 94 + 94) % 94)
+            let py = 24 + (((i * 41 - Math.round(depth * PIXELS_PER_METER)) % 86 + 86) % 86)
             target.setPixel(px, py, zone.accentCol)
         }
 
@@ -130,7 +129,7 @@ namespace BathysphereMap {
         if (floorY < 120) {
             target.fillRect(0, Math.max(23, floorY), 160, 120 - Math.max(23, floorY), 11)
             target.drawLine(0, floorY, 160, floorY, 4)
-            target.print("TRENCH FLOOR 3600m", 26, Math.min(110, floorY + 4), 5)
+            target.print("TRENCH FLOOR 3600m", 26, Math.min(100, floorY + 4), 5)
         }
 
         // 5. Render Landmarks & Collectibles
@@ -139,7 +138,7 @@ namespace BathysphereMap {
             let sx = worldToScreenX(obj.x)
             let sy = worldToScreenY(obj.depth)
 
-            if (sx < -16 || sx > 176 || sy < 24 || sy > 124) continue
+            if (sx < -16 || sx > 176 || sy < 24 || sy > 112) continue
 
             if (obj.kind == "treasure") {
                 target.fillRect(sx - 4, sy - 3, 8, 6, 5)
@@ -170,8 +169,8 @@ namespace BathysphereMap {
         // 6. Submarine Headlight & Propeller Bubbles
         BathysphereMovement.drawEffects(target)
 
-        // 7. Zone Tag Only (X position removed)
-        target.print(zone.name, 3, 111, zone.accentCol)
+        // 7. Zone Tag (placed neatly above the bottom Mission Bar)
+        target.print(zone.name, 3, 102, zone.accentCol, image.font5)
     })
 
     // --- Collision & Pickup Check with Submarine ---
@@ -188,16 +187,13 @@ namespace BathysphereMap {
                 if (obj.kind == "treasure") {
                     obj.collected = true
                     info.changeScoreBy(100)
-                    music.baDing.play()
                 } else if (obj.kind == "o2pod") {
                     obj.collected = true
                     info.changeScoreBy(50)
                     BathysphereHUD.reset()
-                    music.powerUp.play()
                 } else if (obj.kind == "wreck") {
                     obj.collected = true
                     info.changeScoreBy(250)
-                    music.magicWand.play()
                 }
             }
         }
