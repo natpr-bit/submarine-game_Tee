@@ -1,5 +1,5 @@
 // =========================================================
-// hud.ts — Balanced Deep-Dive HUD & Submarine O2 Physics
+// hud.ts — Challenging Deep-Dive HUD & Submarine O2 Physics
 // =========================================================
 
 namespace BathysphereHUD {
@@ -12,29 +12,28 @@ namespace BathysphereHUD {
         o2 = 100
     }
 
-    // --- 1. BALANCED SUBMARINE BALLAST & OXYGEN PHYSICS ---
+    // --- 1. CHALLENGING SUBMARINE BALLAST & OXYGEN PHYSICS ---
     game.onUpdateInterval(100, function () {
         let depth = BathysphereMovement.subDepth
         let water = BathysphereMovement.ballastWater
 
-        // Crew consumes oxygen slowly while submerged (depth > 2m)
-        // Tuned for ~4.5 minutes of dive time to reach 2,840m and return
+        // Crew consumes oxygen faster while submerged (depth > 2m)
+        // ~95 seconds total endurance: requires efficient diving or O2 pod pickups
         if (depth > 2) {
-            // Subtle depth pressure factor: 1.0x at surface -> 1.5x at 2,840m
-            let depthFactor = 1 + (depth / BathysphereMovement.MAX_DEPTH) * 0.5
-            breathConsumption = Math.min(100, breathConsumption + 0.022 * depthFactor)
+            // Depth pressure multiplier: 1.0x at surface -> 1.75x at 3,600m trench floor
+            let depthFactor = 1 + (depth / BathysphereMovement.MAX_DEPTH) * 0.75
+            breathConsumption = Math.min(100, breathConsumption + 0.068 * depthFactor)
         } else {
-            // Fast snorkel/hatch oxygen recharge when surfaced (depth <= 2m)
-            breathConsumption = Math.max(0, breathConsumption - 1.2)
+            // Hatch/snorkel oxygen recharge when surfaced (depth <= 2m)
+            breathConsumption = Math.max(0, breathConsumption - 1.5)
         }
 
         // Physical Air-Water Displacement (Ballast Tank Compression):
-        // Flooding ballast tanks above neutral (50%) vents/compresses up to 12.5% reserve air;
-        // Pumping air (below 50%) restores that margin.
+        // Flooding ballast tanks above neutral (50%) compresses/vents up to 12.5% reserve air
         let ballastAirShift = (water - 50) * 0.25
         o2 = Math.clamp(0, 100, 100 - breathConsumption - ballastAirShift)
 
-        // Game Over only when breathable O2 is completely depleted underwater
+        // Game Over when breathable O2 is completely depleted underwater
         if (o2 <= 0 && depth > 2) {
             game.over(false, effects.bubbles)
         }
@@ -51,15 +50,16 @@ namespace BathysphereHUD {
         screen.drawLine(0, 22, 160, 22, 8) // Dark blue bottom border
 
         // TOP-LEFT: DEPTH (with crush-depth color warning)
-        let depthColor = depth > 2400 ? 2 : (depth > 1500 ? 4 : 9) // Red near 2840m crush depth
+        let depthColor = depth > 3100 ? 2 : (depth > 2000 ? 4 : 9) // Red near 3,600m trench floor
         screen.print("DPT:" + depth + "m", 4, 3, depthColor)
 
         // TOP-RIGHT: SCORE
         let scoreText = "SCR:" + info.score()
         screen.print(scoreText, 156 - (scoreText.length * 6), 3, 5) // Yellow
 
-        // BOTTOM-LEFT: O2 (Cabin Oxygen Reserve)
-        screen.print("O2", 4, 12, 1)
+        // BOTTOM-LEFT: O2 (Cabin Oxygen Reserve with blinking critical warning)
+        let o2LabelColor = (currentO2 <= 25 && Math.idiv(game.runtime(), 250) % 2 == 0) ? 2 : 1
+        screen.print("O2", 4, 12, o2LabelColor)
         screen.drawRect(18, 12, 42, 7, 1)
         let o2Width = Math.map(currentO2, 0, 100, 0, 40)
         let o2Color = currentO2 > 25 ? 7 : 2 // Green when safe, Red warning when <= 25%
@@ -75,4 +75,4 @@ namespace BathysphereHUD {
         // Numeric Water % readout
         screen.print(water + "%", 140, 12, waterColor)
     })
-}// Add your code here
+}

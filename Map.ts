@@ -64,20 +64,17 @@ namespace BathysphereMap {
         }
     }
 
-    // Camera-synced World X (-480..+480) to Screen X
     export function worldToScreenX(wx: number): number {
         let cameraX = BathysphereMovement.subX - (BathysphereMovement.subSprite.x - 80)
         return Math.round(80 + (wx - cameraX))
     }
 
-    // Camera-synced World Depth (0..3600) to Screen Y
     export function worldToScreenY(wDepth: number): number {
         let subDepth = BathysphereMovement.subDepth
         let subScreenY = BathysphereMovement.subSprite.y
         return Math.round(subScreenY + (wDepth - subDepth) * PIXELS_PER_METER)
     }
 
-    // --- Render Expanded Map Layers Behind Sprites ---
     scene.createRenderable(1, function (target: Image, camera: scene.Camera) {
         let depth = BathysphereMovement.subDepth
         let zone = getZoneStyle(depth)
@@ -108,7 +105,6 @@ namespace BathysphereMap {
             }
         }
 
-        // Parallax marine snow across the 960px map
         for (let i = 0; i < 22; i++) {
             let px = ((i * 73 - Math.round(BathysphereMovement.subX * 0.85)) % 160 + 160) % 160
             let py = 24 + (((i * 41 - Math.round(depth * PIXELS_PER_METER)) % 94 + 94) % 94)
@@ -174,8 +170,8 @@ namespace BathysphereMap {
         // 6. Submarine Headlight & Propeller Bubbles
         BathysphereMovement.drawEffects(target)
 
-        // 7. Zone Tag + X-Coordinate Readout in Bottom-Left Corner
-        target.print(zone.name + " X:" + Math.round(BathysphereMovement.subX), 3, 111, zone.accentCol)
+        // 7. Zone Tag Only (X position removed)
+        target.print(zone.name, 3, 111, zone.accentCol)
     })
 
     // --- Collision & Pickup Check with Submarine ---

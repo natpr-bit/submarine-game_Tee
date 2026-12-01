@@ -11,7 +11,9 @@
         "Movement.ts",
         "Map.ts",
         "HUD.ts",
-        "sonar.ts"
+        "sonar.ts",
+        "instruction.ts",
+        "Analytics.ts"
     ],
     "testFiles": [
         "test.ts"

@@ -1,5 +1,5 @@
 // =========================================================
-// movement.ts — Balanced-Speed Hydrostatic Dive & Camera
+// movement.ts — Calm, Controlled Hydrostatic Dive & Camera
 // =========================================================
 
 namespace BathysphereMovement {
@@ -50,23 +50,23 @@ namespace BathysphereMovement {
         . . . . . . . . . . . . . . . . . . . . . . . .
     `
 
-    // --- Expanded World & Balanced Hydrostatic Physics (~55% Slower) ---
+    // --- Expanded World & Calm Hydrostatic Physics (50% Slower) ---
     export const WORLD_HALF_WIDTH = 480 // 960px wide ocean (-480 to +480)
     export const MAX_DEPTH = 3600       // Abyssal trench depth (3,600m)
     const WATER_LINE_ROW = 24           // Matches the cyan wave row below HUD
     const SPAWN_DEPTH = 15              // Initial depth slightly below surface (15m)
     const SPAWN_SCREEN_Y = 56           // Balanced mid-screen vertical position
 
-    const PUMP_RATE = 38                // Controlled ballast valve rate (%/s)
-    const MOVE_ACCEL = 85               // Smooth horizontal thruster acceleration (px/s^2)
-    const MAX_SPEED_X = 50              // Controlled horizontal cruise speed (px/s, ~55% slower)
+    const PUMP_RATE = 25                // Deliberate ballast valve rate (%/s)
+    const MOVE_ACCEL = 42               // Gentle horizontal thruster acceleration (px/s^2)
+    const MAX_SPEED_X = 25              // Calm horizontal cruise speed (px/s, 50% slower)
     const WATER_FRICTION = 0.90         // Hydrodynamic glide
 
-    // Progressive Hydrostatic Buoyancy (~55% slower vertical cruise)
-    const BUOYANCY_FACTOR = 2.8         // Gentle acceleration curve
-    const MAX_DIVE_SPEED = 145          // Controlled terminal dive/ascent speed (m/s)
-    const QUADRATIC_DRAG_Y = 0.0045     // Smoothly caps terminal speed
-    const LINEAR_DRAG_Y = 0.40          // Heavy added-mass water damping
+    // Progressive Hydrostatic Buoyancy (50% slower vertical cruise)
+    const BUOYANCY_FACTOR = 1.4         // Gentle acceleration curve
+    const MAX_DIVE_SPEED = 72           // Calm terminal dive/ascent speed (m/s)
+    const QUADRATIC_DRAG_Y = 0.008      // Smoothly caps terminal speed at 72 m/s
+    const LINEAR_DRAG_Y = 0.45          // Heavy added-mass water damping
 
     // --- Submarine Sprite Instance ---
     export let subSprite: Sprite = sprites.create(subImgRight, SpriteKind.Player)
@@ -88,7 +88,7 @@ namespace BathysphereMovement {
     export function blowBallast(): boolean {
         if (ballastWater <= 5) return false
         ballastWater = Math.max(0, ballastWater - 35)
-        vy = Math.max(-MAX_DIVE_SPEED, vy - 50)
+        vy = Math.max(-MAX_DIVE_SPEED, vy - 25)
         return true
     }
 
@@ -114,7 +114,7 @@ namespace BathysphereMovement {
             }
         } else {
             vx *= WATER_FRICTION
-            if (Math.abs(vx) < 0.5) vx = 0
+            if (Math.abs(vx) < 0.3) vx = 0
         }
 
         // Advance world X and pan screen sprite within a central 44..116 comfort window
@@ -147,7 +147,7 @@ namespace BathysphereMovement {
         // Smooth hydrodynamic braking when returning to neutral (50%)
         if (ballastWater == 50) {
             vy *= 0.92
-            if (Math.abs(vy) < 1.0) vy = 0
+            if (Math.abs(vy) < 0.5) vy = 0
         }
 
         subDepth += vy * dt
@@ -190,7 +190,7 @@ namespace BathysphereMovement {
         img.drawLine(cx + dir * 10, cy, cx + dir * 28, cy + 5, 5)
 
         // Propeller wake bubbles (never drawn above row 24)
-        if (Math.abs(vx) > 2 || Math.abs(vy) > 3) {
+        if (Math.abs(vx) > 1.5 || Math.abs(vy) > 2) {
             let bubbleY = Math.max(WATER_LINE_ROW + 1, cy + randint(-2, 2))
             img.setPixel(cx - dir * 13, bubbleY, 1)
             img.setPixel(cx - dir * 16, bubbleY, 6)
