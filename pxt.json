@@ -7,7 +7,11 @@
     "files": [
         "main.ts",
         "README.md",
-        "assets.json"
+        "assets.json",
+        "Movement.ts",
+        "Map.ts",
+        "HUD.ts",
+        "sonar.ts"
     ],
     "testFiles": [
         "test.ts"
