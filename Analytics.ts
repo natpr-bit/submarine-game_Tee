@@ -1,50 +1,56 @@
 // =========================================================
-// analytics.ts — Player Consent Screen & Playtest Telemetry
+// analytics.ts — Bulletproof Consent Screen & Playtest Telemetry
 // Requires: movement.ts, hud.ts, sonar.ts, instruction.ts
 // =========================================================
 
 namespace BathysphereAnalytics {
-    // --- Consent & Report Screen State ---
-    // "CONSENT" = Startup opt-in prompt
-    // "NONE"    = Normal game / title flow
-    // "REPORT"  = In-game telemetry summary viewer
     export let uiState = "CONSENT"
     export let consentGiven = false
-    let cursorAllow = true          // True = [ALLOW], False = [DECLINE]
+    let cursorAllow = true
     let sessionActive = false
 
-    // --- Tracked Playtest Metrics (Aligned with Audience Impact Goals) ---
+    // --- Tracked Playtest Metrics ---
     export let runCount = 0
     export let sessionStartMs = 0
     export let survivalSeconds = 0
 
-    // 1. Physical Realism & Hydrostatic Tension
-    export let maxDepthReached = 0          // Meters (up to 3,600m)
-    export let maxPressureMPa = 0           // MPa (~36.0 MPa at 3,600m)
-    export let ballastAdjustments = 0       // Count of UP/DOWN valve changes
-    export let neutralTrimSeconds = 0       // Time spent hovering near 50% H2O
-    export let lowO2CloseCalls = 0          // Times O2 dipped below 25% and recovered
+    export let maxDepthReached = 0
+    export let maxPressureMPa = 0
+    export let ballastAdjustments = 0
+    export let neutralTrimSeconds = 0
+    export let lowO2CloseCalls = 0
 
-    // 2. Acoustic Sonar Discovery
-    export let sonarPingsUsed = 0           // Total [A] sonar pulses fired
-    export let relicsScanned = 0            // Objects scanned
-    export let beaconFound = false          // Whether 3,600m beacon was scanned
-    export let avgPingToScanSec = 0         // Avg time from ping to scanning an item
+    export let sonarPingsUsed = 0
+    export let relicsScanned = 0
+    export let beaconFound = false
+    export let avgPingToScanSec = 0
+    export let outcome = "IN PROGRESS"
 
-    // 3. Gameplay Flow & Outcome
-    export let outcome = "IN PROGRESS"      // "VICTORY", "O2 DEPLETED", or "ACTIVE"
-
-    // Internal edge-detection state
+    // Edge-detection flags (immune to onEvent conflicts across files)
+    let prevLeft = false
+    let prevRight = false
     let prevUp = false
     let prevDown = false
     let prevA = false
+    let prevB = false
+
     let prevScanned = 0
     let lastPingTimeMs = -1
     let pingToScanSamples: number[] = []
     let wasInLowO2 = false
     let prevScreenState = "TITLE"
 
-    // Reset metrics at the start of a new dive (only records if consentGiven == true)
+    export function confirmConsent() {
+        if (uiState == "CONSENT") {
+            consentGiven = cursorAllow
+            uiState = "NONE"
+            music.playTone(consentGiven ? 880 : 440, 80)
+        } else if (uiState == "REPORT") {
+            uiState = "NONE"
+            music.playTone(520, 60)
+        }
+    }
+
     export function startRun() {
         if (!consentGiven) return
         runCount++
@@ -70,7 +76,6 @@ namespace BathysphereAnalytics {
         wasInLowO2 = false
     }
 
-    // Export structured telemetry string to MakeCode console & persistent settings
     export function exportReportToConsole() {
         if (!consentGiven) return
         let summary =
@@ -84,43 +89,16 @@ namespace BathysphereAnalytics {
         console.log(summary)
     }
 
-    // --- Input Handling for Consent Screen & Report Viewer ---
-    controller.left.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (uiState == "CONSENT") {
-            cursorAllow = true
-            music.playTone(587, 40)
-        }
-    })
-
-    controller.right.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (uiState == "CONSENT") {
-            cursorAllow = false
-            music.playTone(523, 40)
-        }
-    })
-
-    controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (uiState == "CONSENT") {
-            consentGiven = cursorAllow
-            uiState = "NONE"
-            music.playTone(consentGiven ? 880 : 440, 80)
-        } else if (uiState == "REPORT") {
-            uiState = "NONE"
-            music.playTone(520, 60)
-        }
-    })
-
-    // Shortcut: Press [B] while on the Title Screen or Report Screen to view/close Analytics Report
-    controller.B.onEvent(ControllerButtonEvent.Pressed, function () {
-        if (uiState == "REPORT") {
-            uiState = "NONE"
-            music.playTone(520, 60)
-        }
-    })
-
-    // --- Background Frame Lock & Telemetry Sampling ---
+    // --- Main Frame Loop: Handles Consent Input Directly + Telemetry ---
     game.onUpdate(function () {
-        // Keep game & intro locked until player makes a consent choice
+        let leftNow = controller.left.isPressed()
+        let rightNow = controller.right.isPressed()
+        let upNow = controller.up.isPressed()
+        let downNow = controller.down.isPressed()
+        let aNow = controller.A.isPressed()
+        let bNow = controller.B.isPressed()
+
+        // 1. CONSENT SCREEN (Direct frame polling — cannot be blocked by other files)
         if (uiState == "CONSENT") {
             BathysphereIntro.screenState = "TITLE"
             BathysphereMovement.subDepth = 15
@@ -129,10 +107,45 @@ namespace BathysphereAnalytics {
             BathysphereMovement.ballastWater = 50
             BathysphereMovement.subSprite.setFlag(SpriteFlag.Invisible, true)
             BathysphereHUD.reset()
+
+            if ((leftNow && !prevLeft) || (upNow && !prevUp)) {
+                cursorAllow = true
+                music.playTone(587, 40)
+            }
+            if ((rightNow && !prevRight) || (downNow && !prevDown)) {
+                cursorAllow = false
+                music.playTone(523, 40)
+            }
+            // Allow [B] (or [A]) to confirm so the player is never stuck
+            if ((bNow && !prevB) || (aNow && !prevA)) {
+                confirmConsent()
+            }
+
+            prevLeft = leftNow
+            prevRight = rightNow
+            prevUp = upNow
+            prevDown = downNow
+            prevA = aNow
+            prevB = bNow
             return
         }
 
-        // Detect transition into active gameplay ("PLAY") to start a fresh telemetry run
+        // 2. REPORT OVERLAY INPUT
+        if (uiState == "REPORT") {
+            if ((bNow && !prevB) || (aNow && !prevA)) {
+                uiState = "NONE"
+                music.playTone(520, 60)
+            }
+            prevLeft = leftNow
+            prevRight = rightNow
+            prevUp = upNow
+            prevDown = downNow
+            prevA = aNow
+            prevB = bNow
+            return
+        }
+
+        // 3. DETECT TRANSITION INTO ACTIVE GAMEPLAY ("PLAY")
         if (BathysphereIntro.screenState == "PLAY" && prevScreenState != "PLAY") {
             if (!sessionActive) {
                 startRun()
@@ -140,91 +153,83 @@ namespace BathysphereAnalytics {
         }
         prevScreenState = BathysphereIntro.screenState
 
-        // Stop sampling if player declined consent or is not actively playing
-        if (!consentGiven || BathysphereIntro.screenState != "PLAY") return
+        // 4. TELEMETRY SAMPLING DURING ACTIVE DIVE
+        if (consentGiven && BathysphereIntro.screenState == "PLAY") {
+            let now = game.runtime()
+            survivalSeconds = (now - sessionStartMs) / 1000
 
-        let now = game.runtime()
-        survivalSeconds = (now - sessionStartMs) / 1000
+            let depth = BathysphereMovement.subDepth
+            if (depth > maxDepthReached) {
+                maxDepthReached = depth
+                maxPressureMPa = Math.round((depth / 100) * 10) / 10
+            }
 
-        // 1. Track Max Depth & Hydrostatic Pressure (MPa)
-        let depth = BathysphereMovement.subDepth
-        if (depth > maxDepthReached) {
-            maxDepthReached = depth
-            maxPressureMPa = Math.round((depth / 100) * 10) / 10
+            if ((upNow && !prevUp) || (downNow && !prevDown)) {
+                ballastAdjustments++
+            }
+
+            if (Math.abs(BathysphereMovement.ballastWater - 50) <= 3 && depth > 10) {
+                neutralTrimSeconds += 0.033
+            }
+
+            let currentO2 = BathysphereHUD.o2
+            if (currentO2 < 25 && !wasInLowO2) {
+                wasInLowO2 = true
+            } else if (currentO2 > 30 && wasInLowO2) {
+                lowO2CloseCalls++
+                wasInLowO2 = false
+            }
+
+            // Track [B] Sonar Pings
+            if (bNow && !prevB) {
+                sonarPingsUsed++
+                lastPingTimeMs = now
+            }
+
+            let totalScannedNow = BathysphereSonar.scannedCount + (BathysphereSonar.beaconScanned ? 1 : 0)
+            if (totalScannedNow > prevScanned) {
+                relicsScanned = BathysphereSonar.scannedCount
+                beaconFound = BathysphereSonar.beaconScanned
+                if (lastPingTimeMs > 0) {
+                    let latency = (now - lastPingTimeMs) / 1000
+                    if (latency <= 15) {
+                        pingToScanSamples.push(latency)
+                        let sum = 0
+                        for (let s of pingToScanSamples) sum += s
+                        avgPingToScanSec = Math.round((sum / pingToScanSamples.length) * 10) / 10
+                    }
+                }
+                prevScanned = totalScannedNow
+            }
+
+            if (currentO2 <= 0 && depth > 2 && sessionActive) {
+                outcome = "O2 DEPLETED"
+                sessionActive = false
+                exportReportToConsole()
+            } else if (BathysphereSonar.beaconScanned && depth <= 3 && sessionActive) {
+                outcome = "VICTORY"
+                sessionActive = false
+                exportReportToConsole()
+            }
         }
 
-        // 2. Track Ballast Valve Adjustments & Neutral Hover Trim
-        let upNow = controller.up.isPressed()
-        let downNow = controller.down.isPressed()
-        if ((upNow && !prevUp) || (downNow && !prevDown)) {
-            ballastAdjustments++
-        }
+        prevLeft = leftNow
+        prevRight = rightNow
         prevUp = upNow
         prevDown = downNow
-
-        if (Math.abs(BathysphereMovement.ballastWater - 50) <= 3 && depth > 10) {
-            neutralTrimSeconds += 0.033
-        }
-
-        // 3. Track Low-O2 Close Calls (<25% recovered back above 30%)
-        let currentO2 = BathysphereHUD.o2
-        if (currentO2 < 25 && !wasInLowO2) {
-            wasInLowO2 = true
-        } else if (currentO2 > 30 && wasInLowO2) {
-            lowO2CloseCalls++
-            wasInLowO2 = false
-        }
-
-        // 4. Track Sonar Pings & Discovery Reaction Latency
-        let aNow = controller.A.isPressed()
-        if (aNow && !prevA) {
-            sonarPingsUsed++
-            lastPingTimeMs = now
-        }
         prevA = aNow
-
-        let totalScannedNow = BathysphereSonar.scannedCount + (BathysphereSonar.beaconScanned ? 1 : 0)
-        if (totalScannedNow > prevScanned) {
-            relicsScanned = BathysphereSonar.scannedCount
-            beaconFound = BathysphereSonar.beaconScanned
-            if (lastPingTimeMs > 0) {
-                let latency = (now - lastPingTimeMs) / 1000
-                if (latency <= 15) {
-                    pingToScanSamples.push(latency)
-                    let sum = 0
-                    for (let s of pingToScanSamples) sum += s
-                    avgPingToScanSec = Math.round((sum / pingToScanSamples.length) * 10) / 10
-                }
-            }
-            prevScanned = totalScannedNow
-        }
-
-        // 5. Track End-of-Run Outcome & Log Report
-        if (currentO2 <= 0 && depth > 2 && sessionActive) {
-            outcome = "O2 DEPLETED"
-            sessionActive = false
-            exportReportToConsole()
-        } else if (BathysphereSonar.beaconScanned && depth <= 3 && sessionActive) {
-            outcome = "VICTORY"
-            sessionActive = false
-            exportReportToConsole()
-        }
+        prevB = bNow
     })
 
-    // --- Render Player Data Consent Screen & Telemetry Summary Overlay ---
+    // --- Render Consent Screen & Telemetry Summary Overlay ---
     scene.createRenderable(30, function (target: Image, camera: scene.Camera) {
-        // =====================================================
-        // 1. DATA COLLECTION CONSENT SCREEN (Shown at Startup)
-        // =====================================================
         if (uiState == "CONSENT") {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(3, 3, 154, 114, 6)
 
-            // Header
             target.fillRect(3, 3, 154, 14, 8)
             target.print("DATA & RESEARCH CONSENT", 11, 7, 5, image.font5)
 
-            // Concise Explanation (Max 23 chars per line so nothing clips)
             target.print("MAY WE COLLECT ANONYMOUS", 8, 23, 1, image.font5)
             target.print("GAMEPLAY DATA TO IMPROVE", 8, 31, 1, image.font5)
             target.print("THIS SIMULATOR?", 8, 39, 1, image.font5)
@@ -234,7 +239,6 @@ namespace BathysphereAnalytics {
             target.print("- SONAR PINGS & SCANS", 8, 68, 7, image.font5)
             target.print("- O2 SURVIVAL TIME", 8, 76, 4, image.font5)
 
-            // Interactive [ALLOW] / [DECLINE] Buttons
             let allowFill = cursorAllow ? 7 : 12
             let allowBorder = cursorAllow ? 1 : 7
             target.fillRect(14, 89, 58, 14, allowFill)
@@ -247,14 +251,10 @@ namespace BathysphereAnalytics {
             target.drawRect(88, 89, 58, 14, declineBorder)
             target.print("DECLINE", 96, 93, !cursorAllow ? 1 : 2, image.font5)
 
-            // Navigation Hint
-            target.print("[</>] SELECT   [A] CONFIRM", 4, 109, 5, image.font5)
+            target.print("[</>] SELECT   [B] CONFIRM", 4, 109, 5, image.font5)
             return
         }
 
-        // =====================================================
-        // 2. IN-GAME TELEMETRY REPORT VIEWER (Call openReport())
-        // =====================================================
         if (uiState == "REPORT") {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(2, 2, 156, 116, 8)
@@ -275,11 +275,10 @@ namespace BathysphereAnalytics {
                 target.print("O2 SAVE: " + lowO2CloseCalls + " CLOSE CALLS", 8, 90, 4, image.font5)
             }
 
-            target.print("PRESS [A] OR [B] TO CLOSE", 6, 108, 6, image.font5)
+            target.print("PRESS [B] TO CLOSE", 26, 108, 6, image.font5)
         }
     })
 
-    // Helper function you can call from anywhere (e.g., before game.over) to display the metrics on screen
     export function openReport() {
         uiState = "REPORT"
     }

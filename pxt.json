@@ -13,7 +13,8 @@
         "HUD.ts",
         "sonar.ts",
         "instruction.ts",
-        "Analytics.ts"
+        "Analytics.ts",
+        "Sound.ts"
     ],
     "testFiles": [
         "test.ts"
