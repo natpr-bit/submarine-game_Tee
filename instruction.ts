@@ -1,20 +1,14 @@
 // =========================================================
-// instruction.ts — Start Screen, 2-Page Controls Guide & Always-On Mission Bar
-// Requires: movement.ts, hud.ts, map.ts, sonar.ts, analytics.ts
+// instruction.ts — Start Screen, 2-Page Guide & Mission Bar (Game A)
+// Requires: movement.ts, hud.ts, map.ts, sonar.ts, analytics.ts, sound.ts
 // =========================================================
 
 namespace BathysphereIntro {
-    // Screen states:
-    // "TITLE"  = Start Screen
-    // "HELP_1" = Guide Page 1 (Pilot Controls)
-    // "HELP_2" = Guide Page 2 (Submarine Systems)
-    // "PLAY"   = Active Dive
     export let screenState = "TITLE"
     let wasInGame = false
     let missionComplete = false
 
-    // Keep submarine & O2 paused while viewing Start Screen or Guide Pages
-    game.onUpdate(function () {
+    export function update() {
         if (screenState != "PLAY") {
             BathysphereMovement.subDepth = 15
             BathysphereMovement.vx = 0
@@ -26,16 +20,15 @@ namespace BathysphereIntro {
         } else {
             BathysphereMovement.subSprite.setFlag(SpriteFlag.Invisible, false)
 
-            // Check Mission Completion: Beacon scanned at 3,600m + Returned to surface (<= 3m)
             if (!missionComplete && BathysphereSonar.beaconScanned && BathysphereMovement.subDepth <= 3) {
                 missionComplete = true
                 info.changeScoreBy(1000)
+                BathysphereSound.playVictoryFanfare()
                 game.over(true, effects.confetti)
             }
         }
-    })
+    }
 
-    // Start a fresh dive
     function startNewDive() {
         wasInGame = true
         missionComplete = false
@@ -46,25 +39,27 @@ namespace BathysphereIntro {
         BathysphereHUD.reset()
         BathysphereMap.reset()
         BathysphereSonar.reset()
+        BathysphereSound.playSurfaceSplash()
     }
 
-    // Spacebar ([A]): Open Guide from Title or Flip Guide Pages (Sonar ping handled in sonar.ts)
     controller.A.onEvent(ControllerButtonEvent.Pressed, function () {
         if (BathysphereAnalytics.uiState != "NONE") return
 
         if (screenState == "TITLE") {
             screenState = "HELP_1"
+            BathysphereSound.playClick(true)
         } else if (screenState == "HELP_1") {
             screenState = "HELP_2"
+            BathysphereSound.playClick(true)
         } else if (screenState == "HELP_2") {
             screenState = wasInGame ? "PLAY" : "TITLE"
             if (screenState == "PLAY") {
                 BathysphereMovement.subSprite.setFlag(SpriteFlag.Invisible, false)
             }
+            BathysphereSound.playClick(false)
         }
     })
 
-    // [B] Button (Enter / X): Confirm Consent -> Start/Resume Dive -> Pause/Open Guide
     controller.B.onEvent(ControllerButtonEvent.Pressed, function () {
         if (BathysphereAnalytics.uiState != "NONE") {
             BathysphereAnalytics.confirmConsent()
@@ -79,17 +74,17 @@ namespace BathysphereIntro {
             }
         } else if (screenState == "PLAY") {
             screenState = "HELP_1"
+            BathysphereSound.playClick(true)
         }
     })
 
     function getBeaconTarget(): BathysphereSonar.AbyssalObject {
-        for (let obj of BathysphereSonar.targets) {
-            if (obj.isBeacon) return obj
+        for (let i = 0; i < BathysphereSonar.targets.length; i++) {
+            if (BathysphereSonar.targets[i].isBeacon) return BathysphereSonar.targets[i]
         }
         return null
     }
 
-    // Helper: Draw a small key badge + description row (fits comfortably inside 160px)
     function drawControlRow(target: Image, y: number, keyLabel: string, keyCol: number, desc: string, descCol: number) {
         let badgeW = keyLabel.length * 6 + 4
         target.fillRect(8, y - 1, badgeW, 9, 12)
@@ -98,11 +93,8 @@ namespace BathysphereIntro {
         target.print(desc, 12 + badgeW, y + 1, descCol, image.font5)
     }
 
-    // --- Render Start Screen, 2-Page Guide, and Always-On Mission Bar ---
     scene.createRenderable(20, function (target: Image, camera: scene.Camera) {
-        // =====================================================
-        // 1. ALWAYS-ON MISSION BAR (Visible at all times during PLAY)
-        // =====================================================
+        // 1. ALWAYS-ON MISSION BAR
         if (screenState == "PLAY") {
             target.fillRect(0, 110, 160, 10, 15)
             target.drawLine(0, 110, 160, 110, 8)
@@ -128,9 +120,7 @@ namespace BathysphereIntro {
             return
         }
 
-        // =====================================================
         // 2. TITLE / START SCREEN
-        // =====================================================
         if (screenState == "TITLE") {
             target.fillRect(0, 0, 160, 26, 9)
             target.fillRect(0, 26, 160, 34, 8)
@@ -176,9 +166,7 @@ namespace BathysphereIntro {
             return
         }
 
-        // =====================================================
         // 3. GUIDE PAGE 1 OF 2 — PILOT CONTROLS
-        // =====================================================
         if (screenState == "HELP_1") {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(2, 2, 156, 116, 8)
@@ -200,9 +188,7 @@ namespace BathysphereIntro {
             return
         }
 
-        // =====================================================
         // 4. GUIDE PAGE 2 OF 2 — SUBMARINE SYSTEMS
-        // =====================================================
         if (screenState == "HELP_2") {
             target.fillRect(0, 0, 160, 120, 15)
             target.drawRect(2, 2, 156, 116, 8)

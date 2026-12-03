@@ -1,6 +1,6 @@
 // =========================================================
-// sonar.ts — Active Acoustic Sonar Pulse & Abyssal Targets
-// Requires: movement.ts, map.ts
+// sonar.ts — Active Acoustic Sonar Pulse (Game A Control)
+// Requires: movement.ts, map.ts, analytics.ts, sound.ts
 // =========================================================
 
 namespace BathysphereSonar {
@@ -23,8 +23,10 @@ namespace BathysphereSonar {
     let radiusMeters = 0
     const MAX_SONAR_RANGE = 420
     const PULSE_SPEED = 11
+
+    // Game A Control Parameters: Free pings with 1.0s cooldown (32 frames)
+    const SONAR_COOLDOWN_FRAMES = 32
     let cooldown = 0
-    const COOLDOWN_FRAMES = 32
 
     let bannerText = ""
     let bannerColor = 7
@@ -72,7 +74,6 @@ namespace BathysphereSonar {
             })
         }
 
-        // Final Mission Objective on the 3,600m Seafloor
         targets.push({
             worldX: randint(-240, 240),
             depth: 3585,
@@ -88,25 +89,28 @@ namespace BathysphereSonar {
 
     reset()
 
-    // Trigger Active Sonar Ping
+    // Trigger Active Sonar Pulse (Free, 1.0s Cooldown)
     export function ping() {
         if (cooldown > 0) return
+
         active = true
         pulseOriginX = BathysphereMovement.subX
         pulseOriginDepth = BathysphereMovement.subDepth
         radiusMeters = 8
-        cooldown = COOLDOWN_FRAMES
+        cooldown = SONAR_COOLDOWN_FRAMES
+        BathysphereSound.playSonarPing()
+        BathysphereAnalytics.recordSonarPing()
 
-        // Directional compass hint toward nearest unscanned target
         let nearest: AbyssalObject = null
-        let bestDist = 999999
-        for (let obj of targets) {
+        let bestDistSq = 99999999
+        for (let i = 0; i < targets.length; i++) {
+            let obj = targets[i]
             if (obj.scanned) continue
             let dx = obj.worldX - pulseOriginX
             let dy = obj.depth - pulseOriginDepth
-            let d = Math.sqrt(dx * dx + dy * dy)
-            if (d < bestDist) {
-                bestDist = d
+            let dSq = dx * dx + dy * dy
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq
                 nearest = obj
             }
         }
@@ -118,13 +122,13 @@ namespace BathysphereSonar {
             let dirY = Math.abs(dy) > 35 ? (dy > 0 ? "DOWN" : "UP") : ""
             let arrow = (dirY + " " + dirX).trim()
             if (arrow == "") arrow = "CLOSE!"
-            compassDir = "PING:" + arrow + " " + Math.round(bestDist) + "m"
+            let distMeters = Math.round(Math.sqrt(bestDistSq))
+            compassDir = "PING:" + arrow + " " + distMeters + "m"
             compassTimer = 75
         }
     }
 
     export function update() {
-        // Direct Spacebar (controller.A) detection during active dive
         let spaceNow = controller.A.isPressed()
         if (spaceNow && !prevSpacePressed && BathysphereIntro.screenState == "PLAY") {
             ping()
@@ -137,14 +141,21 @@ namespace BathysphereSonar {
 
         if (active) {
             radiusMeters += PULSE_SPEED
-            for (let obj of targets) {
+            let minR = Math.max(0, radiusMeters - (PULSE_SPEED + 14))
+            let maxR = radiusMeters + (PULSE_SPEED + 14)
+            let minRSq = minR * minR
+            let maxRSq = maxR * maxR
+
+            for (let i = 0; i < targets.length; i++) {
+                let obj = targets[i]
                 if (obj.scanned) continue
                 let dx = obj.worldX - pulseOriginX
                 let dy = obj.depth - pulseOriginDepth
-                let dist = Math.sqrt(dx * dx + dy * dy)
-                if (Math.abs(dist - radiusMeters) <= PULSE_SPEED + 14) {
+                let distSq = dx * dx + dy * dy
+                if (distSq >= minRSq && distSq <= maxRSq) {
                     if (!obj.revealed) {
                         obj.revealed = true
+                        BathysphereSound.playSonarEcho()
                     }
                     obj.revealTimer = 180
                 }
@@ -157,10 +168,9 @@ namespace BathysphereSonar {
         let subX = BathysphereMovement.subX
         let subDepth = BathysphereMovement.subDepth
 
-        for (let obj of targets) {
-            if (obj.revealTimer > 0) {
-                obj.revealTimer--
-            }
+        for (let i = 0; i < targets.length; i++) {
+            let obj = targets[i]
+            if (obj.revealTimer > 0) obj.revealTimer--
             if (obj.scanned) continue
 
             let dx = Math.abs(subX - obj.worldX)
@@ -175,6 +185,7 @@ namespace BathysphereSonar {
                 obj.scanned = true
                 obj.revealed = true
                 info.changeScoreBy(obj.points)
+                BathysphereSound.playScanComplete(obj.isBeacon)
                 if (obj.isBeacon) {
                     beaconScanned = true
                     bannerText = "BEACON SCANNED! SURFACE!"
@@ -185,15 +196,11 @@ namespace BathysphereSonar {
                     bannerColor = obj.color
                 }
                 bannerTimer = 105
+                BathysphereAnalytics.recordTargetScan(obj.isBeacon)
             }
         }
     }
 
-    game.onUpdate(function () {
-        update()
-    })
-
-    // Render Expanding Sonar Rings, Blips & HUD Readouts
     scene.createRenderable(8, function (target: Image, camera: scene.Camera) {
         if (BathysphereIntro.screenState != "PLAY") return
 
@@ -209,7 +216,9 @@ namespace BathysphereSonar {
             }
         }
 
-        for (let obj of targets) {
+        let blink = Math.idiv(game.runtime(), 120) % 2 == 0
+        for (let i = 0; i < targets.length; i++) {
+            let obj = targets[i]
             if (!obj.revealed && !obj.scanned) continue
             let sx = BathysphereMap.worldToScreenX(obj.worldX)
             let sy = BathysphereMap.worldToScreenY(obj.depth)
@@ -220,7 +229,6 @@ namespace BathysphereSonar {
                 target.drawCircle(sx, sy, 3, 7)
                 target.setPixel(sx, sy, 1)
             } else if (obj.revealTimer > 0) {
-                let blink = Math.idiv(game.runtime(), 120) % 2 == 0
                 let col = blink ? obj.color : 1
                 target.drawRect(sx - 4, sy - 4, 9, 9, col)
                 target.drawLine(sx - 6, sy, sx + 6, sy, col)

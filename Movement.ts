@@ -1,9 +1,8 @@
 // =========================================================
-// movement.ts — Calm, Controlled Hydrostatic Dive & Camera
+// movement.ts — Fast, Calm Hydrostatic Dive & Camera
 // =========================================================
 
 namespace BathysphereMovement {
-    // --- Submarine State ---
     export let subX = 0             // World X (-480 to +480 -> 960px wide ocean)
     export let subDepth = 15        // Spawn slightly below surface (15m)
     export let vx = 0               // Horizontal velocity (px/s)
@@ -11,7 +10,6 @@ namespace BathysphereMovement {
     export let ballastWater = 50    // 0% (full air) to 100% (full H2O); 50% = neutral
     export let facingRight = true
 
-    // --- Yellow Submarine Pixel Art (24x16) ---
     const subImgRight = img`
         . . . . . . . . . . 5 5 5 . . . . . . . . . . .
         . . . . . . . . . . 5 1 5 . . . . . . . . . . .
@@ -36,7 +34,7 @@ namespace BathysphereMovement {
         . . . . . . . . . . . 5 1 5 . . . . . . . . . .
         . . . . . . . . . . . . 5 5 . . . . . . . . . .
         . . . . . . . . . . 5 5 5 5 5 . . . . . . . . .
-        . . . . . . . . . 5 5 5 5 5 5 5 . . . . . . . .
+        . . . . . . . . 5 5 5 5 5 5 5 . . . . . . . . .
         . . . . . . . 5 5 5 5 5 5 5 5 5 5 5 . . 4 . . .
         . . . . . 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 4 . .
         . . . 5 5 5 5 5 9 9 5 5 9 9 5 5 9 9 5 5 5 4 4 4
@@ -50,25 +48,22 @@ namespace BathysphereMovement {
         . . . . . . . . . . . . . . . . . . . . . . . .
     `
 
-    // --- Expanded World & Calm Hydrostatic Physics ---
-    export const WORLD_HALF_WIDTH = 480 // 960px wide ocean (-480 to +480)
-    export const MAX_DEPTH = 3600       // Abyssal trench depth (3,600m)
-    const WATER_LINE_ROW = 24           // Matches the cyan wave row below HUD
-    const SPAWN_DEPTH = 15              // Initial depth slightly below surface (15m)
-    const SPAWN_SCREEN_Y = 56           // Balanced mid-screen vertical position
+    export const WORLD_HALF_WIDTH = 480
+    export const MAX_DEPTH = 3600
+    const WATER_LINE_ROW = 24
+    const SPAWN_DEPTH = 15
+    const SPAWN_SCREEN_Y = 56
 
-    const PUMP_RATE = 25                // Deliberate ballast valve rate (%/s)
-    const MOVE_ACCEL = 42               // Gentle horizontal thruster acceleration (px/s^2)
-    const MAX_SPEED_X = 25              // Calm horizontal cruise speed (px/s)
-    const WATER_FRICTION = 0.90         // Hydrodynamic glide
+    const PUMP_RATE = 25
+    const MOVE_ACCEL = 42
+    const MAX_SPEED_X = 25
+    const WATER_FRICTION = 0.90
 
-    // Progressive Hydrostatic Buoyancy
-    const BUOYANCY_FACTOR = 1.4         // Gentle acceleration curve
-    const MAX_DIVE_SPEED = 72           // Calm terminal dive/ascent speed (m/s)
-    const QUADRATIC_DRAG_Y = 0.008      // Smoothly caps terminal speed at 72 m/s
-    const LINEAR_DRAG_Y = 0.45          // Heavy added-mass water damping
+    const BUOYANCY_FACTOR = 1.4
+    const MAX_DIVE_SPEED = 72
+    const QUADRATIC_DRAG_Y = 0.008
+    const LINEAR_DRAG_Y = 0.45
 
-    // --- Submarine Sprite Instance ---
     export let subSprite: Sprite = sprites.create(subImgRight, SpriteKind.Player)
     subSprite.setPosition(80, SPAWN_SCREEN_Y)
     subSprite.z = 10
@@ -84,22 +79,7 @@ namespace BathysphereMovement {
         subSprite.setPosition(80, SPAWN_SCREEN_Y)
     }
 
-    // Emergency Ballast Purge
-    export function blowBallast(): boolean {
-        if (ballastWater <= 5) return false
-        ballastWater = Math.max(0, ballastWater - 35)
-        vy = Math.max(-MAX_DIVE_SPEED, vy - 25)
-        return true
-    }
-
-    let lastStepTime = -1
-
     export function update(dt: number = 0.033) {
-        let now = game.runtime()
-        if (now == lastStepTime) return
-        lastStepTime = now
-
-        // 1. Horizontal Thrusters & Camera Panning
         if (controller.left.isPressed()) {
             vx = Math.max(-MAX_SPEED_X, vx - MOVE_ACCEL * dt)
             if (facingRight) {
@@ -119,13 +99,9 @@ namespace BathysphereMovement {
 
         subX = Math.clamp(-WORLD_HALF_WIDTH, WORLD_HALF_WIDTH, subX + vx * dt)
         subSprite.x += vx * dt
-        if (subSprite.x < 44) {
-            subSprite.x = 44
-        } else if (subSprite.x > 116) {
-            subSprite.x = 116
-        }
+        if (subSprite.x < 44) subSprite.x = 44
+        else if (subSprite.x > 116) subSprite.x = 116
 
-        // 2. Ballast Tank Valve Controls (Up = Vent Water / Rise, Down = Flood Water / Dive)
         if (controller.up.isPressed()) {
             ballastWater = Math.max(0, ballastWater - PUMP_RATE * dt)
         }
@@ -136,9 +112,9 @@ namespace BathysphereMovement {
             ballastWater = 50
         }
 
-        // 3. Smooth Hydrostatic Buoyancy & Water Inertia
-        let deltaBallast = (ballastWater - 50) / 50
-        let curvedForce = Math.sign(deltaBallast) * Math.pow(Math.abs(deltaBallast), 1.35) * 50 * BUOYANCY_FACTOR
+        let deltaBallast = (ballastWater - 50) * 0.02
+        let absDelta = Math.abs(deltaBallast)
+        let curvedForce = deltaBallast * (0.7 + 0.3 * absDelta) * 50 * BUOYANCY_FACTOR
         let dragY = -QUADRATIC_DRAG_Y * vy * Math.abs(vy) - LINEAR_DRAG_Y * vy
         vy = Math.clamp(-MAX_DIVE_SPEED, MAX_DIVE_SPEED, vy + (curvedForce + dragY) * dt)
 
@@ -149,33 +125,21 @@ namespace BathysphereMovement {
 
         subDepth += vy * dt
 
-        // 4. Hard Surface & Abyssal Floor Clamping
         if (subDepth <= 0) {
             subDepth = 0
             if (vy < 0) vy = 0
-        }
-        if (subDepth > MAX_DEPTH) {
+        } else if (subDepth > MAX_DEPTH) {
             subDepth = MAX_DEPTH
             if (vy > 0) vy = 0
         }
 
-        // 5. Subtle Screen-Y Hydrodynamic Pitch/Heave
         let targetScreenY = SPAWN_SCREEN_Y + (vy / MAX_DIVE_SPEED) * 14
         subSprite.y += (targetScreenY - subSprite.y) * 0.08
 
-        if (subSprite.top < WATER_LINE_ROW) {
-            subSprite.top = WATER_LINE_ROW
-        }
-        if (subSprite.bottom > 106) {
-            subSprite.bottom = 106
-        }
+        if (subSprite.top < WATER_LINE_ROW) subSprite.top = WATER_LINE_ROW
+        if (subSprite.bottom > 106) subSprite.bottom = 106
     }
 
-    game.onUpdate(function () {
-        update(0.033)
-    })
-
-    // Draw headlight beam & thruster bubbles strictly below row 24
     export function drawEffects(img: Image) {
         let cx = Math.round(subSprite.x)
         let cy = Math.round(subSprite.y)
