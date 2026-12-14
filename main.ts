@@ -10,13 +10,13 @@ game.onUpdate(function () {
     if (dt <= 0) dt = 0.033
     prevFrameMs = now
 
-    // 1. Consent & Game A Console Telemetry
+    // 1. Consent & Game B Console Telemetry
     BathysphereAnalytics.update(now)
 
     // 2. Screen State & Pause Lock
     BathysphereIntro.update()
 
-    // 3. Active Gameplay Physics, HUD, Map & Sonar
+    // 3. Active Gameplay Physics, HUD, Map & Tactical Sonar
     if (BathysphereAnalytics.uiState == "NONE" && BathysphereIntro.screenState == "PLAY") {
         BathysphereMovement.update(dt)
         BathysphereHUD.update(now)
