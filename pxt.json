@@ -1,5 +1,5 @@
 {
-    "name": "Submarine game #A",
+    "name": "Submarine game #A ",
     "description": "",
     "dependencies": {
         "device": "*"
@@ -16,11 +16,9 @@
         "Analytics.ts",
         "Sound.ts"
     ],
-    "testFiles": [
-        "test.ts"
-    ],
+    "testFiles": [],
     "targetVersions": {
-        "target": "4.1.32",
+        "target": "4.1.34",
         "targetId": "arcade"
     },
     "supportedTargets": [
